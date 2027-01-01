@@ -47,12 +47,18 @@ Flockalert/
 ├── flockalert/
 │   └── esp32/
 │       ├── esp32.ino        Main firmware: GPS, display, and proximity checks
-│       ├── coordinates.h    Stored coordinate database
+│       ├── coordinates.h    Built-in camera list
+│       ├── cameras.h        Camera loading, nearest-camera search, and file upload
+│       ├── download.h       First-boot setup and camera download over Wi-Fi
 │       ├── buzzer.h         Chime sequences and buzzer playback
 │       ├── config.h         Factory/default settings
 │       └── configportal.h   Wi-Fi portal, saved settings, and counter storage
+├── tools/
+│   └── overpass/            OpenStreetMap query and coordinates.h generator
+├── hardware/
+│   └── BOM.csv              Parts list
 └── docs/
-    └── images/              Optional README photos
+    └── images/              README photos
 ```
 
 ## Before You Upload
@@ -65,7 +71,7 @@ Install these libraries through the Arduino Library Manager:
 - `Adafruit GFX Library`
 - `Adafruit SSD1306`
 
-Open [esp32.ino](flockalert/esp32/esp32.ino) in the Arduino IDE and upload it to the board. The three header files in the same folder are included automatically by the sketch.
+Open [esp32.ino](flockalert/esp32/esp32.ino) in the Arduino IDE and upload it to the board. The header files in the same folder are included automatically by the sketch.
 
 If your board needs BOOT held while uploading, hold it only until the upload begins, then release it.
 
@@ -81,14 +87,16 @@ Nearest: 218ft
 37.80451,-122.27123
 ```
 
-- **Speed** comes from the GPS receiver and is shown in miles per hour.
-- **Nearest** is the straight-line distance to the closest entry in `coordinates.h`. It is shown in feet up to 2000 ft and in miles beyond that, or in meters and kilometers if **Distance units** is set to Meters / km.
+- **Speed** comes from the GPS receiver and is shown in MPH, or in km/h if **Distance units** is set to Meters / km.
+- **Nearest** is the straight-line distance to the closest camera in the loaded camera list. It is shown in feet up to 2000 ft and in miles beyond that, or in meters and kilometers if **Distance units** is set to Meters / km.
 - **Coordinates** are the current GPS latitude and longitude.
 - If a minimum satellite count is configured, the device waits until that requirement is met before using a GPS position.
 
 ## Proximity Alerts
 
-Each time the GPS position updates, the firmware compares it with every stored coordinate using `TinyGPSPlus::distanceBetween()`.
+Each time the GPS position updates, the firmware looks for the closest relevant camera. The camera list is sorted by latitude, so only cameras in a narrow band around the car are checked.
+
+Above 8 MPH, the firmware uses GPS heading to skip cameras that are behind the car and cameras whose mapped direction faces a cross street. Below 8 MPH, heading is unreliable, so every nearby camera counts.
 
 When the closest coordinate is inside the alert radius, and **Switch to full-screen alert** is enabled, the normal screen is replaced by an alert screen:
 
@@ -117,7 +125,7 @@ Turn on **Play a chime when an ALPR or speed camera is nearby** on the Wi-Fi con
 | Warble | Alternating high and low notes |
 | Quick beep | Two short high beeps |
 
-The chime plays each time a new alert starts, or when a different ALPR becomes the closest one in range. It does not repeat while you stay in the same alert area.
+The chime plays each time a new alert starts, or when a different camera becomes the closest one in range. Cameras within 15 m of the last counted one are treated as the same site and do not chime again. A speed camera with a known limit chimes only when you are over that limit, using its own triple beep. It does not repeat while you stay in the same alert area.
 
 Use a **passive** piezo buzzer, which needs a signal to make sound. Connect its positive lead to GPIO 25 and its negative lead to GND. An **active** buzzer makes one fixed tone, so it sounds the same for every tone choice.
 
@@ -258,3 +266,26 @@ An alert that begins in Highway Mode stays active until the device has moved bey
 ## Current Scope
 
 This firmware is focused on GPS location, speed display, coordinate proximity alerts, persistent settings, and the standalone configuration portal. GPIO 25 drives the optional passive buzzer for chimes. MP3 and SD-card audio are not included.
+
+## Known Issues
+
+- Alerts are only as complete as OpenStreetMap. An unmapped camera gives no warning.
+- Many cameras have no mapped direction, so the cross-street filter cannot apply to them.
+- Downloading a large radius around a big city can time out. Use a smaller radius.
+
+## Bill of Materials
+
+The same list is in [hardware/BOM.csv](hardware/BOM.csv).
+
+| Part | Quantity |
+| --- | --- |
+| ESP32 DevKit | 1 |
+| u-blox GPS module | 1 |
+| SSD1306 128 x 64 I2C OLED | 1 |
+| Passive piezo buzzer (optional) | 1 |
+
+## Credits
+
+- Camera data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the ODbL
+- [DeFlock](https://deflock.me), which maps ALPRs in OpenStreetMap
+- Libraries: TinyGPSPlus, Adafruit GFX, and Adafruit SSD1306
